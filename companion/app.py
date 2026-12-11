@@ -1,0 +1,288 @@
+"""Wires ears, mind, voice and the window together; owns the tray icon."""
+import logging
+import os
+import re
+import subprocess
+import threading
+
+import anthropic
+from PySide6.QtCore import QObject, QRect, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from .config import ASSETS, MEMORY_PATH, VOICES
+from .ui import DandelionWindow
+
+log = logging.getLogger("app")
+
+HALLUCINATIONS = {"", "you", "thank you", "thanks for watching", "bye", "uh", "um", "hmm"}
+WAKE_PREFIX = re.compile(r"^\s*(?:hey|okay|ok)?\s*(?:claude|cloud|clawed|claud)\b[\s,.!?]*", re.I)
+
+
+class Bridge(QObject):
+    """Signals carry work from background threads to the UI thread."""
+    state = Signal(str)
+    level = Signal(float)
+    caption = Signal(str, str)
+    ready = Signal(object, object, object, object)
+    failed = Signal(str)
+    clipboard = Signal(str)
+
+
+def app_icon() -> QIcon:
+    src = QPixmap(os.path.join(ASSETS, "frames", "idle_000.png"))
+    head = src.copy(QRect(58, 32, 204, 204))  # crop to the seed head
+    out = QPixmap(256, 256)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawPixmap(out.rect(), head)
+    p.end()
+    return QIcon(out)
+
+
+class Companion(QObject):
+    def __init__(self, settings):
+        super().__init__()
+        self.settings = settings
+        self.bridge = Bridge()
+        self.window = DandelionWindow(settings)
+        self.listener = self.stt = self.voice = self.brain = None
+        self.mode = "loading"  # what the companion is doing, for click handling
+        self.paused = False
+        self.interrupted = False
+        self.busy = threading.Lock()
+
+        b = self.bridge
+        b.state.connect(self._show_state)
+        b.level.connect(self.window.set_level)
+        b.caption.connect(self.window.set_caption)
+        b.ready.connect(self._on_ready)
+        b.failed.connect(self._on_failed)
+        b.clipboard.connect(lambda text: QApplication.clipboard().setText(text))
+        self.window.clicked.connect(self._on_click)
+        self.window.context_menu.connect(lambda pos: self.menu.popup(pos))
+        self.window.moved.connect(self._on_moved)
+
+        self.icon = app_icon()
+        QApplication.setWindowIcon(self.icon)
+        self._build_tray()
+        self.window.show()
+        threading.Thread(target=self._load, daemon=True, name="load").start()
+
+    # ---------- start-up ----------
+    def _load(self):
+        try:
+            from .brain import Brain
+            from .listener import Listener
+            from .stt import Transcriber
+            from .voice import Voice
+
+            voice = Voice(self.settings, self.bridge.level.emit, self._on_spoken)
+            stt = Transcriber(self.settings.whisper_model)
+            brain = Brain(self.settings, self._open_claude_app)
+            listener = Listener(self.settings, self._on_listener_state, self.bridge.level.emit, self._on_utterance)
+            self.bridge.ready.emit(listener, stt, voice, brain)
+        except Exception as e:  # noqa: BLE001
+            log.exception("start-up failed")
+            self.bridge.failed.emit(f"I couldn't start: {e}")
+
+    def _on_ready(self, listener, stt, voice, brain):
+        self.listener, self.stt, self.voice, self.brain = listener, stt, voice, brain
+        listener.start()
+        listener.resume()
+        self.bridge.caption.emit("", "I'm here. Say “Claude” whenever you need me.")
+        log.info("ready")
+
+    def _on_failed(self, message):
+        self.mode = "error"
+        self.window.set_state("error")
+        self.window.set_caption("", message)
+
+    # ---------- the loop ----------
+    def _on_listener_state(self, state):
+        if state == "busy":
+            return  # the conversation thread drives the look while busy
+        self.mode = state
+        self.bridge.state.emit(state)
+
+    def _on_utterance(self, audio):
+        threading.Thread(target=self._converse, args=(audio,), daemon=True, name="turn").start()
+
+    def _converse(self, audio):
+        if not self.busy.acquire(blocking=False):
+            return
+        try:
+            self.mode = "thinking"
+            self.bridge.state.emit("thinking")
+            heard = WAKE_PREFIX.sub("", self.stt.transcribe(audio)).strip()
+            if heard.lower().strip(" .!?,") in HALLUCINATIONS:
+                self.listener.back_to_wake()
+                return
+            self.bridge.caption.emit("You", heard)
+            self.interrupted = False
+            spoke = [False]
+
+            def on_sentence(s):
+                if not spoke[0]:
+                    spoke[0] = True
+                    self.mode = "speaking"
+                    self.bridge.state.emit("speaking")
+                self.voice.say(s)
+
+            try:
+                self.brain.ask(heard, on_sentence, lambda text: self.bridge.caption.emit("", text))
+            except anthropic.AuthenticationError:
+                self._say_problem("I can't reach Claude yet. There's no Anthropic API key or sign-in on this computer. The readme in my folder explains the one step to fix it.")
+            except anthropic.RateLimitError:
+                self._say_problem("I'm being rate limited right now. Give me a minute and ask again.")
+            except anthropic.APIConnectionError:
+                self._say_problem("I can't reach the internet right now.")
+            except anthropic.APIStatusError as e:
+                log.error("API error %s: %s", e.status_code, e.message)
+                self._say_problem("Something went wrong on my end. The details are in my log file.")
+            self.voice.finish()
+        except Exception:  # noqa: BLE001
+            log.exception("conversation turn failed")
+            self.voice.finish()
+        finally:
+            self.busy.release()
+
+    def _say_problem(self, text):
+        self.mode = "speaking"
+        self.bridge.state.emit("speaking")
+        self.bridge.caption.emit("", text)
+        self.voice.say(text)
+
+    def _on_spoken(self):
+        """The voice finished a reply (or was cut off)."""
+        if self.paused or self.listener is None:
+            return
+        if self.interrupted:
+            self.interrupted = False
+            self.listener.listen_now()
+        else:
+            self.listener.start_followup()
+
+    def _open_claude_app(self, task):
+        if task:
+            self.bridge.clipboard.emit(task)
+        try:
+            os.startfile("claude://")
+        except OSError:
+            subprocess.Popen(["explorer.exe", r"shell:AppsFolder\AnthropicPBC.Claude_fnn82j28hfe8t!Claude"])
+        return "The Claude app is opening and the task summary is on the clipboard, ready to paste."
+
+    # ---------- UI events ----------
+    def _show_state(self, state):
+        self.window.set_state("paused" if self.paused else state)
+        self.pause_action.setText("Resume listening" if self.paused else "Pause listening")
+        self.tray.setToolTip("Claude: paused" if self.paused else "Claude: listening for “Claude”")
+
+    def _on_click(self):
+        if self.listener is None:
+            return
+        if self.paused:
+            self.toggle_pause()
+        elif self.mode in ("speaking", "thinking"):
+            self.interrupted = True
+            self.voice.stop()
+        elif self.mode in ("wake", "followup"):
+            self.listener.listen_now()
+        elif self.mode == "command":
+            self.listener.back_to_wake()
+
+    def _on_moved(self, x, y):
+        self.settings.position = [x, y]
+        self.settings.save()
+
+    def toggle_pause(self):
+        if self.listener is None:
+            return
+        self.paused = not self.paused
+        if self.paused:
+            if self.voice:
+                self.voice.stop()
+            self.listener.pause()
+            self.bridge.caption.emit("", "Paused. My microphone is off.")
+        else:
+            self.listener.resume()
+            self.bridge.caption.emit("", "Listening again.")
+        self._show_state(self.mode)
+
+    def toggle_visible(self):
+        self.window.setVisible(not self.window.isVisible())
+        self.show_action.setText("Hide dandelion" if self.window.isVisible() else "Show dandelion")
+
+    def talk_now(self):
+        """Same as clicking the dandelion: listen without the wake word."""
+        if not self.window.isVisible():
+            self.toggle_visible()
+        self._on_click()
+
+    def set_click_through(self, on):
+        self.settings.click_through = on
+        self.settings.save()
+        self.window.set_click_through(on)
+
+    def set_captions(self, on):
+        self.settings.captions = on
+        self.settings.save()
+        self.window.update()
+
+    def set_voice(self, voice_id):
+        self.settings.voice = voice_id
+        self.settings.save()
+        if self.voice and not self.paused:
+            self.voice.stop()
+            self.listener.mute()
+            self.voice.say("This is how I'll sound now.")
+            self.voice.finish()
+
+    def _build_tray(self):
+        self.menu = QMenu()
+        self.menu.addAction("Talk now", self.talk_now)
+        self.pause_action = self.menu.addAction("Pause listening", self.toggle_pause)
+        self.menu.addSeparator()
+        self.show_action = self.menu.addAction("Hide dandelion", self.toggle_visible)
+        through = self.menu.addAction("Click-through (uncheck to move or click me)")
+        through.setCheckable(True)
+        through.setChecked(self.settings.click_through)
+        through.toggled.connect(self.set_click_through)
+        captions = self.menu.addAction("Show captions")
+        captions.setCheckable(True)
+        captions.setChecked(self.settings.captions)
+        captions.toggled.connect(self.set_captions)
+        voices = self.menu.addMenu("Voice")
+        group = QActionGroup(voices)
+        for vid, label in VOICES.items():
+            act = QAction(label, voices, checkable=True, checked=(vid == self.settings.voice))
+            act.triggered.connect(lambda _=False, v=vid: self.set_voice(v))
+            group.addAction(act)
+            voices.addAction(act)
+        self.menu.addSeparator()
+        self.menu.addAction("Open the Claude app", lambda: self._open_claude_app(""))
+        self.menu.addAction("Open my memory file", self._open_memory)
+        self.menu.addSeparator()
+        self.menu.addAction("Exit", self.quit)
+        self.tray = QSystemTrayIcon(self.icon)
+        self.tray.setToolTip("Claude: waking up")
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(
+            lambda reason: self.talk_now() if reason == QSystemTrayIcon.Trigger else None
+        )
+        self.tray.show()
+
+    def _open_memory(self):
+        if not os.path.exists(MEMORY_PATH):
+            with open(MEMORY_PATH, "w", encoding="utf-8") as f:
+                f.write("# What Claude remembers about you\n\n")
+        os.startfile(MEMORY_PATH)
+
+    def quit(self):
+        if self.listener:
+            self.listener.stop()
+        if self.voice:
+            self.voice.stop()
+        self.tray.hide()
+        QApplication.quit()

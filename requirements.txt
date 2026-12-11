@@ -1,0 +1,8 @@
+PySide6
+numpy
+sounddevice
+soundfile
+vosk
+faster-whisper
+kokoro-onnx
+anthropic

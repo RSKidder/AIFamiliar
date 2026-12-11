@@ -1,0 +1,7 @@
+.venv/
+models/
+data/
+samples/
+__pycache__/
+*.lnk
+assets/icon.ico
