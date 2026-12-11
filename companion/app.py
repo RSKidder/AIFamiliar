@@ -15,7 +15,31 @@ from .ui import DandelionWindow
 
 log = logging.getLogger("app")
 
-HALLUCINATIONS = {"", "you", "thank you", "thanks for watching", "bye", "uh", "um", "hmm"}
+HALLUCINATIONS = {"", "you", "thanks for watching", "uh", "um", "hmm"}
+# Saying one of these ends the conversation: no follow-up listening afterwards.
+CLOSER = re.compile(r"\b(thank(s| you)|bye|goodbye|good ?night|see (you|ya)|that'?s (all|it)|never ?mind|stop)\b", re.I)
+# These end it without a reply at all.
+SILENT_CLOSER = re.compile(r"^(ok(ay)?|alright|no)?\s*(stop|never ?mind|that'?s (all|it)|nothing)(,? thanks?)?$", re.I)
+
+
+FILLER = set(
+    "ok okay alright cool great perfect awesome nice good claude cloud so much very a lot "
+    "that's thats that you too have one night day later then for now all it and well again "
+    "was is it's its really helpful super".split()
+)
+
+
+def closing(text):
+    """None, 'reply' (answer, then stop listening) or 'silent' (just stop).
+    Only when the whole utterance is a sign-off: "Thanks! What about
+    tomorrow?" is a new question, and "stop sign colors" isn't "stop"."""
+    words = re.sub(r"[^\w' ]", "", text.lower()).strip()
+    if "?" in text or len(words.split()) > 7 or not CLOSER.search(words):
+        return None
+    rest = CLOSER.sub(" ", words).split()
+    if any(w not in FILLER for w in rest):
+        return None
+    return "silent" if SILENT_CLOSER.match(words) else "reply"
 WAKE_PREFIX = re.compile(r"^\s*(?:hey|okay|ok)?\s*(?:claude|cloud|clawed|claud)\b[\s,.!?]*", re.I)
 
 
@@ -51,6 +75,7 @@ class Companion(QObject):
         self.mode = "loading"  # what the companion is doing, for click handling
         self.paused = False
         self.interrupted = False
+        self.end_after = False
         self.busy = threading.Lock()
 
         b = self.bridge
@@ -121,6 +146,11 @@ class Companion(QObject):
                 return
             self.bridge.caption.emit("You", heard)
             self.interrupted = False
+            ending = closing(heard)
+            self.end_after = ending is not None
+            if ending == "silent":
+                self.listener.back_to_wake()
+                return
             spoke = [False]
 
             def on_sentence(s):
@@ -171,6 +201,9 @@ class Companion(QObject):
         if self.interrupted:
             self.interrupted = False
             self.listener.listen_now()
+        elif self.end_after:  # they said thanks / bye: answer, then rest
+            self.end_after = False
+            self.listener.back_to_wake()
         else:
             self.listener.start_followup()
 

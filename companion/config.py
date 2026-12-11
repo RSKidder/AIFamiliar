@@ -29,7 +29,7 @@ class Settings:
     voice: str = "af_heart"
     speech_rate: float = 0.95
     wake_words: list = field(default_factory=lambda: ["claude", "cloud", "clawed", "claud"])
-    followup_seconds: float = 8.0
+    followup_seconds: float = 4.0
     whisper_model: str = "base.en"
     model: str = "claude-opus-5-5"
     effort: str = "low"
