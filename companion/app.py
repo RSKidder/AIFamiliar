@@ -130,8 +130,13 @@ class Companion(QObject):
                     self.bridge.state.emit("speaking")
                 self.voice.say(s)
 
+            no_key = "I can't reach Claude yet. There's no Anthropic API key or sign-in on this computer. The readme in my folder explains the one step to fix it."
             try:
                 self.brain.ask(heard, on_sentence, lambda text: self.bridge.caption.emit("", text))
+            except TypeError as e:  # the SDK's "Could not resolve authentication method"
+                if "authentication" not in str(e):
+                    raise
+                self._say_problem(no_key)
             except anthropic.AuthenticationError:
                 self._say_problem("I can't reach Claude yet. There's no Anthropic API key or sign-in on this computer. The readme in my folder explains the one step to fix it.")
             except anthropic.RateLimitError:
