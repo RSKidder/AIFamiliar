@@ -70,7 +70,9 @@ class Brain:
     def __init__(self, settings, open_app):
         self.settings = settings
         self.open_app = open_app  # (task:str) -> str, runs on the UI side
-        self.client = anthropic.Anthropic()
+        workspace = settings.workspace_id or os.environ.get("ANTHROPIC_WORKSPACE_ID", "")
+        headers = {"anthropic-workspace-id": workspace} if workspace else None
+        self.client = anthropic.Anthropic(default_headers=headers)
         self.messages = []
         self.system = None
         self.last_turn = 0.0
@@ -94,6 +96,14 @@ class Brain:
         """Send one spoken request. Calls on_sentence(str) for each finished
         sentence (for the voice) and on_text(str) with the reply so far."""
         self._maybe_new_conversation()
+        start = len(self.messages)
+        try:
+            return self._ask(heard, on_sentence, on_text)
+        except Exception:
+            del self.messages[start:]  # a failed turn leaves no half-finished history
+            raise
+
+    def _ask(self, heard, on_sentence, on_text):
         now = datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         self.messages.append({"role": "user", "content": f"[{now}] {heard}"})
         shown = ""

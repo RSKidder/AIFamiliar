@@ -39,6 +39,12 @@ monthly API credits you can claim in claude.ai → Settings → Billing).
    ```
 3. Exit the companion from the tray and start it again.
 
+If it says your key "isn't tied to a workspace": open https://platform.claude.com,
+go to Settings → Workspaces, copy the workspace ID (it starts with `wrkspc_`;
+it's an identifier, not a secret), and put it in `data/settings.json` as
+`"workspace_id": "wrkspc_..."`. Or create a new key from inside a workspace
+instead, which needs no ID. Then restart the companion.
+
 (Alternative: Anthropic's `ant auth login` browser sign-in also works, and the
 companion picks it up automatically. On Windows, `ant` comes from
 https://github.com/anthropics/anthropic-cli/releases.)

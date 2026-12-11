@@ -34,6 +34,7 @@ class Settings:
     model: str = "claude-opus-5-5"
     effort: str = "low"
     web_search: bool = True
+    workspace_id: str = ""  # wrkspc_... ; only needed for API keys not scoped to one workspace
     position: list = field(default_factory=list)  # [x, y] of the dandelion window
     click_through: bool = True  # clicks pass through the dandelion to what's under it
     captions: bool = True

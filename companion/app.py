@@ -145,7 +145,12 @@ class Companion(QObject):
                 self._say_problem("I can't reach the internet right now.")
             except anthropic.APIStatusError as e:
                 log.error("API error %s: %s", e.status_code, e.message)
-                self._say_problem("Something went wrong on my end. The details are in my log file.")
+                if "workspace" in str(e.message):
+                    self._say_problem("Your API key isn't tied to a workspace, so I need a workspace ID in my settings file. The readme explains where to find it.")
+                elif "credit balance" in str(e.message):
+                    self._say_problem("The API account is out of credits, so I can't reach Claude until some are added.")
+                else:
+                    self._say_problem("Something went wrong on my end. The details are in my log file.")
             self.voice.finish()
         except Exception:  # noqa: BLE001
             log.exception("conversation turn failed")
