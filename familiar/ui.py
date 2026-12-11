@@ -3,8 +3,10 @@ import math
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
+
+from .art import make_sprite
 
 FLOWER = 190
 W, H = 340, 340
@@ -34,11 +36,7 @@ class FamiliarWindow(QWidget):
         self.setWindowTitle(identity.name)
         self.glow = {k: (QColor(identity.colors.get(k, c)), GLOW_STRENGTH[k]) for k, c in DEFAULT_COLORS.items()}
         self.core_at = identity.animation.get("core", [0.5, 0.5])
-        self.frames = []
-        for path in identity.frame_paths():
-            pm = QPixmap(path)
-            pm.setDevicePixelRatio(1.0)
-            self.frames.append(pm.scaled(FLOWER, FLOWER, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.sprite = make_sprite(identity, FLOWER)
         self.state = "loading"
         self.level = 0.0
         self.phase = 0.0
@@ -120,15 +118,14 @@ class FamiliarWindow(QWidget):
             p.setBrush(g)
             p.drawEllipse(core, radius, radius)
 
-        if self.frames:
-            frame = self.frames[int(self.phase) % len(self.frames)]
+        if self.sprite:
             scale = 1.0 + (0.04 if self.state == "command" else 0.0) + 0.05 * self.level
             p.save()
             p.setOpacity(0.38 if self.state in ("paused", "loading") else 1.0)
             p.translate(core)
             p.scale(scale, scale)
             p.translate(-core)
-            p.drawPixmap(r.topLeft(), frame)
+            self.sprite.paint(p, r, self.phase, self.level)
             p.restore()
 
         if self.state == "followup" and self.followup_len > 0:

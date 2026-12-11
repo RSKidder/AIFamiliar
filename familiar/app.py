@@ -3,11 +3,12 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 
 import anthropic
-from PySide6.QtCore import QObject, QRect, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .config import MEMORY_PATH, VOICES, load_identity
@@ -55,17 +56,8 @@ class Bridge(QObject):
     clipboard = Signal(str)
 
 
-def app_icon(identity) -> QIcon:
-    src = QPixmap(identity.frame_paths()[0])
-    x, y, w, h = identity.animation.get("icon_crop", [0, 0, 1, 1])  # fractions of the frame
-    head = src.copy(QRect(int(x * src.width()), int(y * src.height()), int(w * src.width()), int(h * src.height())))
-    out = QPixmap(256, 256)
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    p.setRenderHint(QPainter.SmoothPixmapTransform)
-    p.drawPixmap(out.rect(), head)
-    p.end()
-    return QIcon(out)
+def app_icon(window) -> QIcon:
+    return QIcon(window.sprite.icon(256))
 
 
 class Familiar(QObject):
@@ -93,7 +85,7 @@ class Familiar(QObject):
         self.window.context_menu.connect(lambda pos: self.menu.popup(pos))
         self.window.moved.connect(self._on_moved)
 
-        self.icon = app_icon(self.identity)
+        self.icon = app_icon(self.window)
         QApplication.setWindowIcon(self.icon)
         self._build_tray()
         self.window.show()
@@ -313,6 +305,7 @@ class Familiar(QObject):
         self.menu.addSeparator()
         self.menu.addAction("Open the Claude app", lambda: self._open_claude_app(""))
         self.menu.addAction("Open my memory file", self._open_memory)
+        self.menu.addAction("Meet a new Familiar…", self.meet_new)
         self.menu.addSeparator()
         self.menu.addAction("Exit", self.quit)
         self.tray = QSystemTrayIcon(self.icon)
@@ -328,6 +321,26 @@ class Familiar(QObject):
             with open(MEMORY_PATH, "w", encoding="utf-8") as f:
                 f.write("# What Claude remembers about you\n\n")
         os.startfile(MEMORY_PATH)
+
+    def meet_new(self):
+        """Run the identity interview again. The current Familiar stays as it
+        is unless the person picks "Use it now" for the new one."""
+        from .interview import InterviewWindow
+
+        if getattr(self, "interview", None) and self.interview.isVisible():
+            self.interview.raise_()
+            return
+        self.interview = InterviewWindow(self.settings, first_run=False)
+        self.interview.finished.connect(self._switch_identity)
+        self.interview.show()
+
+    def _switch_identity(self, slug):
+        if not slug:
+            return
+        self.settings.identity = slug
+        self.settings.save()
+        QProcess.startDetached(sys.executable, sys.argv)  # come back as the new one
+        self.quit()
 
     def quit(self):
         if self.listener:

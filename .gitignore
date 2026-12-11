@@ -5,3 +5,4 @@ samples/
 __pycache__/
 *.lnk
 assets/icon.ico
+scratch_identities/

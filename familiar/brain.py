@@ -62,6 +62,32 @@ TOOLS = [
 SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+|\n+")
 
 
+def make_client(settings) -> anthropic.Anthropic:
+    """Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth
+    login` profile). Keys not scoped to one workspace also need its ID."""
+    workspace = settings.workspace_id or os.environ.get("ANTHROPIC_WORKSPACE_ID", "")
+    headers = {"anthropic-workspace-id": workspace} if workspace else None
+    return anthropic.Anthropic(default_headers=headers)
+
+
+def explain_api_error(e) -> str:
+    """Plain words for the problems people actually hit while setting up."""
+    msg = str(getattr(e, "message", e))
+    if isinstance(e, TypeError) and "authentication" in msg:
+        return "There's no Anthropic API key on this computer yet. The README's “Connect it to Claude” section has the one step to add it."
+    if isinstance(e, anthropic.AuthenticationError):
+        return "Anthropic didn't accept the API key. Check that it's copied correctly and hasn't expired or been revoked."
+    if "workspace" in msg:
+        return "This API key isn't tied to a workspace, so Familiar needs the workspace ID in data/settings.json (see the README)."
+    if "credit balance" in msg:
+        return "The Anthropic account has no API credits left. Add some in the Console under Billing."
+    if isinstance(e, anthropic.RateLimitError):
+        return "Anthropic is rate-limiting requests right now. Wait a minute and try again."
+    if isinstance(e, anthropic.APIConnectionError):
+        return "Couldn't reach Anthropic. Check the internet connection."
+    return f"Something went wrong talking to Claude: {msg[:200]}"
+
+
 def read_memory() -> str:
     if os.path.exists(MEMORY_PATH):
         with open(MEMORY_PATH, encoding="utf-8") as f:
@@ -74,9 +100,7 @@ class Brain:
         self.settings = settings
         self.identity = identity
         self.open_app = open_app  # (task:str) -> str, runs on the UI side
-        workspace = settings.workspace_id or os.environ.get("ANTHROPIC_WORKSPACE_ID", "")
-        headers = {"anthropic-workspace-id": workspace} if workspace else None
-        self.client = anthropic.Anthropic(default_headers=headers)
+        self.client = make_client(settings)
         self.messages = []
         self.system = None
         self.last_turn = 0.0

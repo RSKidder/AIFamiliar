@@ -22,8 +22,9 @@ night, picked its own voice, and explained why:
 > the part I like most: when a conversation ends, what we made goes off with you
 > and lands somewhere I'll never see.*
 
-Each install will be able to run that same interview and get its own Familiar.
-Different installs will get different answers. That's part of the point:
+On first run, each install asks Claude that same question and gets its own
+Familiar: a form, colors, a voice, and Claude's reasons, drawn as layered
+artwork that moves. Different installs get different answers. That's part of the point:
 it isn't uncovering a fixed hidden self; it's Claude's own considered answer,
 in that moment, for you.
 
@@ -34,7 +35,7 @@ Early, Windows-only, working.
 - ✅ Wake word, follow-up listening, spoken replies, tray controls
 - ✅ Transparent, click-through, always-on-top character window
 - ✅ Identities as swappable packages (`identities/<name>/`)
-- 🚧 The identity interview: a first-run wizard where Claude designs a new Familiar
+- ✅ The identity interview: on first run (or from the tray) Claude designs a new Familiar
 - 🚧 One-click installer (today it needs Python)
 - 🔜 macOS and Linux
 
@@ -51,7 +52,10 @@ py -3.12 -m venv .venv
 .\make_shortcut.ps1
 ```
 
-Then start **Familiar** from the shortcut on your Desktop.
+Then start **Familiar** from the shortcut on your Desktop. The first time, it
+opens **Meet your Familiar**, where Claude designs itself (you can skip it and
+keep the dandelion). Meet another any time from the tray menu; new Familiars are
+saved next to the old ones, never over them.
 
 ### Connect it to Claude
 
@@ -59,6 +63,16 @@ Familiar uses the Anthropic API. API usage is billed by Anthropic separately
 from a claude.ai subscription (Max, Ultra and Team plans include monthly API
 credits you can claim in claude.ai → Settings → Billing). Short spoken
 conversations are cheap, but you pay for what you use.
+
+**What it costs.** Familiar uses Anthropic API credits, not your claude.ai
+subscription's usage. Anthropic doesn't let third-party apps sign in with a
+claude.ai account, so an API key is the supported route. If your plan includes
+monthly API credits (Max, Ultra and Team do at the time of writing), claim them
+for the Console organization your key belongs to and Familiar runs on those.
+Rough costs with the default model (Claude Opus 5.5): 1 to 3 cents per spoken
+exchange, and 30 cents to $1 per identity interview. Set `"model"` in
+`data/settings.json` to `claude-sonnet-5-5` (about half the price) or
+`claude-haiku-5-5` (far cheaper, fine for casual chat) to spend less.
 
 1. Create a key at https://platform.claude.com/keys/api-keys
 2. In your own PowerShell window, run (the last word is literally `User`):
@@ -104,12 +118,18 @@ Claude app and puts a summary of the task on your clipboard to paste in.
 An identity is a folder in `identities/`:
 
 ```
-identities/dandelion/
+identities/<name>/
   identity.json   name, form, why, voice, glow colors per mood, animation
-  frames/         the animation (96 transparent PNG frames)
+  art.svg         layered artwork (identities made by the interview), or
+  frames/         pre-rendered PNG frames (the dandelion)
   portrait.png    a still portrait
-  render.py       how the art was made (Blender, optional)
 ```
+
+Interview identities are layered SVG: each top-level layer gets a motion
+(sway, bob, pulse, spin, twinkle or drift). Because Claude writes that SVG, it
+is treated as untrusted: Familiar reduces it to plain shapes and gradients and
+strips scripts, event handlers and anything that points outside the file
+before drawing it.
 
 Switch identities with `"identity"` in `data/settings.json`. The dandelion was
 modelled and rendered in Blender 5.3; to re-render it:
@@ -123,12 +143,14 @@ modelled and rendered in Blender 5.3; to re-render it:
 | Part | Uses | File |
 | --- | --- | --- |
 | Window | Qt (PySide6): transparent, click-through, always on top | `familiar/ui.py` |
+| Art | Frame loops or sanitized layered SVG, animated live | `familiar/art.py` |
+| Identity interview | Claude designs its form, voice and colors (structured output) | `familiar/interview.py` |
 | Ears | Vosk wake word, energy-based end-of-speech detection | `familiar/listener.py` |
 | Understanding | faster-whisper `base.en` on CPU | `familiar/stt.py` |
 | Mind | Claude Opus 5.5 via the Anthropic Python SDK, streamed, with web search, memory and a hand-off to the Claude app | `familiar/brain.py` |
 | Voice | Kokoro TTS, spoken sentence by sentence as the reply streams in | `familiar/voice.py` |
 
-Self-test without a microphone: `.venv\Scripts\python tests\offline_check.py`
+Self-tests (no microphone or API needed): `.venv\Scripts\python tests\offline_check.py` and `tests\art_check.py`
 
 ## Credits
 

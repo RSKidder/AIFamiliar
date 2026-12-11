@@ -50,7 +50,8 @@ class Settings:
 
 def load_settings() -> Settings:
     s = Settings()
-    if os.path.exists(SETTINGS_PATH):
+    s.fresh = not os.path.exists(SETTINGS_PATH)  # first run on this computer
+    if not s.fresh:
         try:
             with open(SETTINGS_PATH, encoding="utf-8") as f:
                 for k, v in json.load(f).items():
