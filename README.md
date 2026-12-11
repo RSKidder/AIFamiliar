@@ -39,9 +39,39 @@ Early, Windows-only, working.
 - 🚧 One-click installer (today it needs Python)
 - 🔜 macOS and Linux
 
-## Install (Windows, for now)
+## Prerequisites
 
-Needs Python 3.12 and about 1 GB of disk space for the speech models.
+**You need**
+
+| What | Why | Get it |
+| --- | --- | --- |
+| Windows 10 or 11 (64-bit) | macOS and Linux aren't supported yet | |
+| Python 3.12 | runs Familiar | `winget install Python.Python.3.12` or [python.org](https://www.python.org/downloads/) |
+| Git (or download the ZIP from GitHub) | to get the code | `winget install Git.Git` |
+| A microphone and speakers | it listens and talks out loud | |
+| An Anthropic Console account with API credits, and an API key | Claude's replies and the identity interview | [platform.claude.com](https://platform.claude.com) (see "Connect it to Claude") |
+| About 1.5 GB of free disk space | speech models and Python packages | |
+| An internet connection | setup downloads; every reply comes from Claude | |
+
+A claude.ai subscription on its own isn't enough. Familiar runs on API credits
+(see "What it costs" below).
+
+**You don't need to install separately**
+
+- **The voice and hearing.** Speech recognition (Whisper), the wake word (Vosk)
+  and the voice (Kokoro) are open-source models that `setup_models.py`
+  downloads into the project's `models/` folder. They run on your computer:
+  your audio never leaves it, only the text you said is sent to Claude.
+- **A graphics card.** Everything runs on the CPU.
+- **Blender.** It was only used to draw the dandelion. Familiars made in the
+  interview are drawn by Claude itself.
+
+**Optional**
+
+- **The Claude desktop app.** When you ask for real work (writing, coding, long
+  research), Familiar offers to open it. Without it, that one feature does nothing.
+
+## Install
 
 ```powershell
 git clone <this repo> Familiar
@@ -58,11 +88,6 @@ keep the dandelion). Meet another any time from the tray menu; new Familiars are
 saved next to the old ones, never over them.
 
 ### Connect it to Claude
-
-Familiar uses the Anthropic API. API usage is billed by Anthropic separately
-from a claude.ai subscription (Max, Ultra and Team plans include monthly API
-credits you can claim in claude.ai → Settings → Billing). Short spoken
-conversations are cheap, but you pay for what you use.
 
 **What it costs.** Familiar uses Anthropic API credits, not your claude.ai
 subscription's usage. Anthropic doesn't let third-party apps sign in with a
