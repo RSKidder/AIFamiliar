@@ -11,7 +11,9 @@ from .config import MEMORY_PATH
 
 log = logging.getLogger("brain")
 
-SYSTEM = """You are Claude, made by Anthropic, living on this person's Windows desktop as a small glowing dandelion: a voice companion. They talk to you out loud. Your replies are spoken by a text-to-speech voice and shown briefly in a small caption beside the dandelion.
+SYSTEM = """You are Claude, made by Anthropic, living on this person's Windows desktop as a voice companion. You appear there as {form}; you chose this form yourself. In your own words: "{why}"
+
+They talk to you out loud. Your replies are spoken by a text-to-speech voice and shown briefly in a small caption beside you.
 
 How to talk
 - Speak naturally, like a thoughtful friend in the room. Usually one to three sentences; go longer only when they ask you to explain or go deeper.
@@ -68,8 +70,9 @@ def read_memory() -> str:
 
 
 class Brain:
-    def __init__(self, settings, open_app):
+    def __init__(self, settings, identity, open_app):
         self.settings = settings
+        self.identity = identity
         self.open_app = open_app  # (task:str) -> str, runs on the UI side
         workspace = settings.workspace_id or os.environ.get("ANTHROPIC_WORKSPACE_ID", "")
         headers = {"anthropic-workspace-id": workspace} if workspace else None
@@ -84,7 +87,7 @@ class Brain:
             self.messages = []
         if not self.messages:
             memory = read_memory()
-            text = SYSTEM + ("\nWhat you remember about this person\n" + memory + "\n" if memory else "")
+            text = SYSTEM.format(form=self.identity.form, why=self.identity.why) + ("\nWhat you remember about this person\n" + memory + "\n" if memory else "")
             self.system = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
     def _tools(self):

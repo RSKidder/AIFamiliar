@@ -1,9 +1,9 @@
 """Builds Claude's dandelion self-portrait in Blender and renders it.
 
 Run headless:
-  blender -b --factory-startup --python art/render_dandelion.py -- <mode>
-mode: frames  -> transparent idle loop for the companion window (assets/frames)
-      portrait -> one large still on a night background (assets/portrait.png)
+  blender -b --factory-startup --python identities/dandelion/render.py -- <mode>
+mode: frames  -> transparent idle loop for the companion window (frames/)
+      portrait -> one large still on a night background (portrait.png)
 """
 import math
 import os
@@ -13,7 +13,7 @@ import sys
 import bpy
 from mathutils import Vector
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))  # this identity's folder
 MODE = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "frames"
 
 random.seed(7)
@@ -238,7 +238,7 @@ def render_frames():
     scene, head, *_ = build()
     setup_render(scene, 320, 48, transparent=True)
     add_camera(scene, 7.4, 50, target_z=-0.05)
-    out = os.path.join(ROOT, "assets", "frames")
+    out = os.path.join(HERE, "frames")
     os.makedirs(out, exist_ok=True)
     for f in range(LOOP):
         t = 2 * math.pi * f / LOOP
@@ -276,7 +276,7 @@ def render_portrait():
         add_halo(scene, head, r, PALETTE["lilac"], 0.006)
     setup_render(scene, 1400, 256, transparent=False)
     add_camera(scene, 8.2, 50, target_z=0.05)
-    scene.render.filepath = os.path.join(ROOT, "assets", "portrait.png")
+    scene.render.filepath = os.path.join(HERE, "portrait.png")
     bpy.ops.render.render(write_still=True)
 
 

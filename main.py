@@ -1,24 +1,24 @@
-"""Claude Companion: a dandelion on your desktop that you can talk to."""
+"""Familiar: a Claude-powered companion that lives on your desktop."""
 import os
 import sys
 
 from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QApplication
 
-from companion.config import DATA, load_settings, setup_logging
+from familiar.config import DATA, load_settings, setup_logging
 
 
 def main():
     setup_logging()
     app = QApplication(sys.argv)
-    app.setApplicationName("Claude Companion")
+    app.setApplicationName("Familiar")
     app.setQuitOnLastWindowClosed(False)
-    lock = QLockFile(os.path.join(DATA, "companion.lock"))
+    lock = QLockFile(os.path.join(DATA, "familiar.lock"))
     if not lock.tryLock(100):
-        return 0  # already running: one dandelion is enough
-    from companion.app import Companion
+        return 0  # already running: one Familiar is enough
+    from familiar.app import Familiar
 
-    companion = Companion(load_settings())  # noqa: F841  (kept alive for the app's lifetime)
+    familiar = Familiar(load_settings())  # noqa: F841  (kept alive for the app's lifetime)
     return app.exec()
 
 

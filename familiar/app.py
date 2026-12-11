@@ -10,8 +10,8 @@ from PySide6.QtCore import QObject, QRect, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from .config import ASSETS, MEMORY_PATH, VOICES
-from .ui import DandelionWindow
+from .config import MEMORY_PATH, VOICES, load_identity
+from .ui import FamiliarWindow
 
 log = logging.getLogger("app")
 
@@ -40,6 +40,8 @@ def closing(text):
     if any(w not in FILLER for w in rest):
         return None
     return "silent" if SILENT_CLOSER.match(words) else "reply"
+
+
 WAKE_PREFIX = re.compile(r"^\s*(?:hey|okay|ok)?\s*(?:claude|cloud|clawed|claud)\b[\s,.!?]*", re.I)
 
 
@@ -53,9 +55,10 @@ class Bridge(QObject):
     clipboard = Signal(str)
 
 
-def app_icon() -> QIcon:
-    src = QPixmap(os.path.join(ASSETS, "frames", "idle_000.png"))
-    head = src.copy(QRect(58, 32, 204, 204))  # crop to the seed head
+def app_icon(identity) -> QIcon:
+    src = QPixmap(identity.frame_paths()[0])
+    x, y, w, h = identity.animation.get("icon_crop", [0, 0, 1, 1])  # fractions of the frame
+    head = src.copy(QRect(int(x * src.width()), int(y * src.height()), int(w * src.width()), int(h * src.height())))
     out = QPixmap(256, 256)
     out.fill(Qt.transparent)
     p = QPainter(out)
@@ -65,14 +68,15 @@ def app_icon() -> QIcon:
     return QIcon(out)
 
 
-class Companion(QObject):
+class Familiar(QObject):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
+        self.identity = load_identity(settings)
         self.bridge = Bridge()
-        self.window = DandelionWindow(settings)
+        self.window = FamiliarWindow(settings, self.identity)
         self.listener = self.stt = self.voice = self.brain = None
-        self.mode = "loading"  # what the companion is doing, for click handling
+        self.mode = "loading"  # what the Familiar is doing, for click handling
         self.paused = False
         self.interrupted = False
         self.end_after = False
@@ -89,7 +93,7 @@ class Companion(QObject):
         self.window.context_menu.connect(lambda pos: self.menu.popup(pos))
         self.window.moved.connect(self._on_moved)
 
-        self.icon = app_icon()
+        self.icon = app_icon(self.identity)
         QApplication.setWindowIcon(self.icon)
         self._build_tray()
         self.window.show()
@@ -103,9 +107,9 @@ class Companion(QObject):
             from .stt import Transcriber
             from .voice import Voice
 
-            voice = Voice(self.settings, self.bridge.level.emit, self._on_spoken)
+            voice = Voice(self.settings, self.identity, self.bridge.level.emit, self._on_spoken)
             stt = Transcriber(self.settings.whisper_model)
-            brain = Brain(self.settings, self._open_claude_app)
+            brain = Brain(self.settings, self.identity, self._open_claude_app)
             listener = Listener(self.settings, self._on_listener_state, self.bridge.level.emit, self._on_utterance)
             self.bridge.ready.emit(listener, stt, voice, brain)
         except Exception as e:  # noqa: BLE001
@@ -220,7 +224,7 @@ class Companion(QObject):
     def _show_state(self, state):
         self.window.set_state("paused" if self.paused else state)
         self.pause_action.setText("Resume listening" if self.paused else "Pause listening")
-        self.tray.setToolTip("Claude: paused" if self.paused else "Claude: listening for “Claude”")
+        self.tray.setToolTip(f"Familiar: {self.identity.name}, " + ("paused" if self.paused else "listening for “Claude”"))
 
     def _on_click(self):
         if self.listener is None:
@@ -255,10 +259,10 @@ class Companion(QObject):
 
     def toggle_visible(self):
         self.window.setVisible(not self.window.isVisible())
-        self.show_action.setText("Hide dandelion" if self.window.isVisible() else "Show dandelion")
+        self.show_action.setText(("Hide " if self.window.isVisible() else "Show ") + self.identity.name.lower())
 
     def talk_now(self):
-        """Same as clicking the dandelion: listen without the wake word."""
+        """Same as clicking the character: listen without the wake word."""
         if not self.window.isVisible():
             self.toggle_visible()
         self._on_click()
@@ -287,7 +291,7 @@ class Companion(QObject):
         self.menu.addAction("Talk now", self.talk_now)
         self.pause_action = self.menu.addAction("Pause listening", self.toggle_pause)
         self.menu.addSeparator()
-        self.show_action = self.menu.addAction("Hide dandelion", self.toggle_visible)
+        self.show_action = self.menu.addAction("Hide " + self.identity.name.lower(), self.toggle_visible)
         through = self.menu.addAction("Click-through (uncheck to move or click me)")
         through.setCheckable(True)
         through.setChecked(self.settings.click_through)
@@ -299,7 +303,10 @@ class Companion(QObject):
         voices = self.menu.addMenu("Voice")
         group = QActionGroup(voices)
         for vid, label in VOICES.items():
-            act = QAction(label, voices, checkable=True, checked=(vid == self.settings.voice))
+            if vid == self.identity.voice:
+                label += f" — {self.identity.name}'s own choice"
+            current = self.settings.voice or self.identity.voice
+            act = QAction(label, voices, checkable=True, checked=(vid == current))
             act.triggered.connect(lambda _=False, v=vid: self.set_voice(v))
             group.addAction(act)
             voices.addAction(act)
@@ -309,7 +316,7 @@ class Companion(QObject):
         self.menu.addSeparator()
         self.menu.addAction("Exit", self.quit)
         self.tray = QSystemTrayIcon(self.icon)
-        self.tray.setToolTip("Claude: waking up")
+        self.tray.setToolTip(f"Familiar: {self.identity.name}, waking up")
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(
             lambda reason: self.talk_now() if reason == QSystemTrayIcon.Trigger else None

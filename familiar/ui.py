@@ -1,44 +1,41 @@
-"""The floating dandelion window."""
-import glob
+"""The floating character window."""
 import math
-import os
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
 
-from .config import ASSETS
-
 FLOWER = 190
 W, H = 340, 340
 
-GLOW = {
-    "loading": (QColor(150, 140, 170), 0.25),
-    "wake": (QColor(217, 119, 87), 0.35),
-    "command": (QColor(159, 211, 199), 0.85),
-    "followup": (QColor(159, 211, 199), 0.5),
-    "thinking": (QColor(242, 213, 138), 0.7),
-    "speaking": (QColor(233, 138, 106), 0.75),
-    "paused": (QColor(120, 120, 130), 0.0),
-    "error": (QColor(200, 90, 90), 0.5),
+# How strongly the glow shows in each state; the colors come from the identity.
+GLOW_STRENGTH = {
+    "loading": 0.25, "wake": 0.35, "command": 0.85, "followup": 0.5,
+    "thinking": 0.7, "speaking": 0.75, "paused": 0.0, "error": 0.5,
+}
+DEFAULT_COLORS = {
+    "loading": "#968caa", "wake": "#d97757", "command": "#9fd3c7", "followup": "#9fd3c7",
+    "thinking": "#f2d58a", "speaking": "#e98a6a", "paused": "#78787f", "error": "#c85a5a",
 }
 SPEED = {"thinking": 2.6, "speaking": 1.3, "command": 1.1, "paused": 0.0, "loading": 0.4}
 
 
-class DandelionWindow(QWidget):
+class FamiliarWindow(QWidget):
     clicked = Signal()
     context_menu = Signal(QPoint)
     moved = Signal(int, int)
 
-    def __init__(self, settings):
+    def __init__(self, settings, identity):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setFixedSize(W, H)
-        self.setWindowTitle("Claude")
+        self.setWindowTitle(identity.name)
+        self.glow = {k: (QColor(identity.colors.get(k, c)), GLOW_STRENGTH[k]) for k, c in DEFAULT_COLORS.items()}
+        self.core_at = identity.animation.get("core", [0.5, 0.5])
         self.frames = []
-        for path in sorted(glob.glob(os.path.join(ASSETS, "frames", "idle_*.png"))):
+        for path in identity.frame_paths():
             pm = QPixmap(path)
             pm.setDevicePixelRatio(1.0)
             self.frames.append(pm.scaled(FLOWER, FLOWER, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -101,10 +98,10 @@ class DandelionWindow(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = self._flower_rect()
-        core = QPointF(r.center().x(), r.top() + r.height() * 0.44)
+        core = QPointF(r.left() + r.width() * self.core_at[0], r.top() + r.height() * self.core_at[1])
         t = time.monotonic()
 
-        color, strength = GLOW.get(self.state, GLOW["wake"])
+        color, strength = self.glow.get(self.state, self.glow["wake"])
         if self.state == "thinking":
             strength *= 0.75 + 0.25 * math.sin(t * 4)
         elif self.state == "wake":

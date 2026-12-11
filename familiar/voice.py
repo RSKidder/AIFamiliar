@@ -25,8 +25,9 @@ def speakable(text: str) -> str:
 
 
 class Voice:
-    def __init__(self, settings, on_level, on_done):
+    def __init__(self, settings, identity, on_level, on_done):
         self.settings = settings
+        self.identity = identity
         self.on_level = on_level  # (0..1) while audio plays
         self.on_done = on_done  # () when a reply has finished playing
         self.tts = Kokoro(
@@ -41,7 +42,10 @@ class Voice:
 
     def synth(self, text):
         samples, sr = self.tts.create(
-            text, voice=self.settings.voice, speed=float(self.settings.speech_rate), lang="en-us"
+            text,
+            voice=self.settings.voice or self.identity.voice,
+            speed=float(self.settings.speech_rate or self.identity.speech_rate),
+            lang="en-us",
         )
         return np.asarray(samples, dtype=np.float32), sr
 

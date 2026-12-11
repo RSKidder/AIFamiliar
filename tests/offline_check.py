@@ -13,10 +13,10 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from companion.config import ROOT, VOICES, Settings  # noqa: E402
-from companion.listener import BLOCK, Listener  # noqa: E402
-from companion.stt import Transcriber  # noqa: E402
-from companion.voice import Voice  # noqa: E402
+from familiar.config import ROOT, VOICES, Identity, Settings  # noqa: E402
+from familiar.listener import BLOCK, Listener  # noqa: E402
+from familiar.stt import Transcriber  # noqa: E402
+from familiar.voice import Voice  # noqa: E402
 
 
 def to16k(x, sr):
@@ -25,7 +25,7 @@ def to16k(x, sr):
 
 
 settings = Settings()
-voice = Voice(settings, lambda lvl: None, lambda: None)
+voice = Voice(settings, Identity("dandelion"), lambda lvl: None, lambda: None)
 os.makedirs(os.path.join(ROOT, "samples"), exist_ok=True)
 line = "Hi. I'm the dandelion in the corner of your screen. Say my name whenever you'd like to talk."
 for vid in VOICES:
