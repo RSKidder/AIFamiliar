@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from .config import MEMORY_PATH, VOICES, load_identity
+from .config import MEMORY_PATH, VOICES, list_identities, load_identity
 from .ui import FamiliarWindow
 
 log = logging.getLogger("app")
@@ -295,6 +295,15 @@ class Familiar(QObject):
         self.pause_action = self.menu.addAction("Pause listening", self.toggle_pause)
         self.menu.addSeparator()
         self.show_action = self.menu.addAction("Hide " + self.identity.name.lower(), self.toggle_visible)
+        familiars = self.menu.addMenu("Familiar")
+        fgroup = QActionGroup(familiars)
+        for folder, label in list_identities():
+            act = QAction(label, familiars, checkable=True, checked=(folder == self.identity.key))
+            act.triggered.connect(lambda _=False, f=folder: self._switch_identity(f))
+            fgroup.addAction(act)
+            familiars.addAction(act)
+        familiars.addSeparator()
+        familiars.addAction("Meet a new Familiar…", self.meet_new)
         through = self.menu.addAction("Click-through (uncheck to move or click me)")
         through.setCheckable(True)
         through.setChecked(self.settings.click_through)
@@ -327,7 +336,6 @@ class Familiar(QObject):
         self.menu.addSeparator()
         self.menu.addAction("Open the Claude app", lambda: self._open_claude_app(""))
         self.menu.addAction("Open my memory file", self._open_memory)
-        self.menu.addAction("Meet a new Familiar…", self.meet_new)
         self.menu.addSeparator()
         self.menu.addAction("Exit", self.quit)
         self.tray = QSystemTrayIcon(self.icon)
@@ -357,11 +365,13 @@ class Familiar(QObject):
         self.interview.show()
 
     def _switch_identity(self, slug):
-        if not slug:
+        if not slug or slug == self.identity.key:
             return
+        log.info("switching to %s", slug)
+        self.settings.voice, self.settings.speech_rate = "", 0.0  # each Familiar speaks in its own voice
         self.settings.identity = slug
         self.settings.save()
-        QProcess.startDetached(sys.executable, sys.argv)  # come back as the new one
+        QProcess.startDetached(sys.executable, [os.path.abspath(a) if i == 0 else a for i, a in enumerate(sys.argv)], os.getcwd())  # come back as the new one
         self.quit()
 
     def quit(self):

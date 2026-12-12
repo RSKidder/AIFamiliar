@@ -104,6 +104,29 @@ class Identity:
         return self.path(self.data["portrait"]) if self.data.get("portrait") else None
 
 
+def list_identities():
+    """[(folder, menu label)] for every usable identity, dandelion first.
+    Familiars with the same name get (2D) or (3D) so they can be told apart."""
+    found = []
+    for folder in sorted(os.listdir(IDENTITIES)):
+        path = os.path.join(IDENTITIES, folder, "identity.json")
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+            found.append((folder, str(data["name"]), data.get("animation", {}).get("type", "frames")))
+        except (OSError, KeyError, ValueError, TypeError):
+            continue
+    names = [n for _, n, _ in found]
+    out = []
+    for folder, name, kind in found:
+        label = name
+        if names.count(name) > 1:
+            label += " (2D)" if kind == "svg" else " (3D)"
+        out.append((folder, label))
+    out.sort(key=lambda x: (x[0] != "dandelion", x[1].lower()))
+    return out
+
+
 def load_identity(settings) -> Identity:
     try:
         return Identity(settings.identity)
