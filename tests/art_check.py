@@ -113,5 +113,32 @@ win.answer = dict(answer)
 win._keep()
 check("second keep uses a new folder, nothing overwritten", win.saved == "lantern-2")
 
+# 4. Refining: Claude keeps the final say, and its reply is shown
+w = interview.Worker(config.Settings())
+w.messages = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+w.prepare(refine="maybe add some blue")
+last = w.messages[-1]["content"]
+check("refine continues the same conversation", len(w.messages) == 3)
+check("refine passes the reaction and leaves the final say to Claude",
+      "maybe add some blue" in last and "final say is yours" in last and "keep it as it is" in last)
+w.prepare(refine="")
+check("refine without a comment asks Claude to look again itself", "Take another look yourself" in w.messages[-1]["content"])
+check("schema asks for a reply", "reply" in interview.SCHEMA["required"])
+win2 = interview.InterviewWindow(config.Settings())
+win2._on_done(dict(answer, reply="I kept the lantern, but warmed the glass a little."))
+check("reply shown on the reveal", "warmed the glass" in win2.reveal_reply.text() and not win2.reveal_reply.isHidden())
+win2.grab().save(os.path.join(OUT, "interview_5_refined.png"))
+win2._on_done(dict(answer, reply=""))
+check("no reply line on a first answer", win2.reveal_reply.isHidden())
+
+# 5. The voice button comes back after playback (signal sent from another thread)
+import threading, time  # noqa: E401,E402
+win2.hear.setEnabled(False)
+t = threading.Thread(target=win2.voice_done.emit)
+t.start(); t.join()
+for _ in range(20):
+    app.processEvents(); time.sleep(0.01)
+check("Hear its voice can be pressed again", win2.hear.isEnabled())
+
 print("ALL PASS" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

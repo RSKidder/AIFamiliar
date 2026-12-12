@@ -84,7 +84,9 @@ py -3.12 -m venv .venv
 
 Then start **Familiar** from the shortcut on your Desktop. The first time, it
 opens **Meet your Familiar**, where Claude designs itself (you can skip it and
-keep the dandelion). Meet another any time from the tray menu; new Familiars are
+keep the dandelion). If you'd like, tell it what you think and choose **Refine
+this one**: it's still Claude's self-portrait, so it decides what to change, and
+says why. **Start over** asks for a different form altogether. Meet another any time from the tray menu; new Familiars are
 saved next to the old ones, never over them.
 
 ### Connect it to Claude

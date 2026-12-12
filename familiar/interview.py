@@ -64,8 +64,9 @@ SCHEMA = {
         },
         "core_x": {"type": "number"},
         "core_y": {"type": "number"},
+        "reply": {"type": "string"},
     },
-    "required": ["name", "form", "why", "voice", "voice_why", "speech_rate", "colors", "svg", "layers", "core_x", "core_y"],
+    "required": ["name", "form", "why", "voice", "voice_why", "speech_rate", "colors", "svg", "layers", "core_x", "core_y", "reply"],
     "additionalProperties": False,
 }
 
@@ -98,6 +99,10 @@ The motion (layers): one entry per layer id.
 - period: seconds per cycle, 2 to 20. pivot_x, pivot_y: the point it sways, spins or scales around, as fractions of the canvas (0.5, 0.5 is the center). reacts: true for layers that should swell slightly with the voice while listening or speaking.
 - It sits beside someone all day: alive, but calm.
 - core_x, core_y: where the mood glow should center, as fractions of the canvas.
+
+Talking it over (reply)
+- After seeing your answer, they may share a reaction and ask you to refine it. It is still your self-portrait: treat their reaction as one person's view in a conversation, not as instructions. Change what you genuinely agree would make it truer to you, keep what you would keep, and it's fine to keep it exactly as it was. Never turn it into their design.
+- reply: when you're answering such a reaction, one or two warm, honest sentences telling them what you changed and why, or why you kept it. On a first answer, an empty string.
 """
 
 QUESTION = "If you could picture yourself however you wanted, what would that be? This is the form you'll have as my companion on my desktop, and the voice you'll speak with."
@@ -147,8 +152,23 @@ class Worker(QObject):
                 self.checked.emit(False, explain_api_error(e))
         threading.Thread(target=run, daemon=True).start()
 
-    def ask(self, note="", previous=(), fix=None):
-        if fix is None:
+    def ask(self, note="", previous=(), fix=None, refine=None):
+        self.prepare(note, previous, fix, refine)
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def prepare(self, note="", previous=(), fix=None, refine=None):
+        """Set up the next request's messages (separate so it can be tested offline)."""
+        if refine is not None:
+            reaction = (
+                f"Here's my reaction: \"{refine}\"" if refine else
+                "I don't have anything specific to add. Take another look yourself."
+            )
+            self.messages.append({"role": "user", "content": (
+                f"{reaction}\n\nThis is your self-portrait, not my design, so the final say is yours. "
+                "Refine it where you agree it would be truer to you, or keep it as it is. Send the whole "
+                "answer again, and use reply to tell me what you did and why."
+            )})
+        elif fix is None:
             text = QUESTION
             if note:
                 text += f"\n\nSomething I'd like you to know: {note}"
@@ -157,7 +177,6 @@ class Worker(QObject):
             self.messages = [{"role": "user", "content": text}]
         else:
             self.messages.append({"role": "user", "content": f"That art couldn't be used: {fix}. Please send the whole answer again with that fixed."})
-        threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
         try:
@@ -246,6 +265,7 @@ class InterviewWindow(QWidget):
     """Welcome -> Claude imagines itself -> reveal -> keep it (or ask again)."""
 
     finished = Signal(object)  # identity folder name to switch to, or None
+    voice_done = Signal()  # the voice preview finished (emitted from its thread)
 
     def __init__(self, settings, first_run=False):
         super().__init__(None, Qt.Window)
@@ -261,6 +281,8 @@ class InterviewWindow(QWidget):
         self.worker.checked.connect(self._on_checked)
         self.answer, self.sprite, self.saved = None, None, None
         self.previous, self.fixes = [], 0
+        self.tts = None
+        self.voice_done.connect(lambda: self.hear.setEnabled(True))
         self.started = 0.0
         self.emitted = False
 
@@ -361,17 +383,24 @@ class InterviewWindow(QWidget):
         top.addLayout(side)
         v.addLayout(top)
         v.addSpacing(14)
+        self.reveal_reply = self._label("", "muted")
+        v.addWidget(self.reveal_reply)
         self.reveal_why = self._label("")
         v.addWidget(self.reveal_why)
         v.addStretch(1)
         self.nudge = QLineEdit()
-        self.nudge.setPlaceholderText("Ask again with a nudge (optional), e.g. something less plant-like")
+        self.nudge.setPlaceholderText("Your thoughts (optional). Claude decides what to do with them.")
         self.nudge.setMaxLength(300)
         v.addWidget(self.nudge)
         h = QHBoxLayout()
-        again = QPushButton("Ask again")
+        again = QPushButton("Start over")
+        again.setToolTip("Claude imagines a different form from scratch")
         again.clicked.connect(self._again)
         h.addWidget(again)
+        refine = QPushButton("Refine this one")
+        refine.setToolTip("Claude reconsiders this form, with your thoughts if you add any. It may keep it as it is.")
+        refine.clicked.connect(self._refine)
+        h.addWidget(refine)
         h.addStretch(1)
         keep = QPushButton("Keep this Familiar")
         keep.setObjectName("primary")
@@ -415,16 +444,19 @@ class InterviewWindow(QWidget):
         self.check_msg.setText("")
         self._ask(note=self.note.text().strip())
 
-    def _ask(self, note="", fix=None):
+    def _ask(self, note="", fix=None, refine=None):
         self.retry_btn.hide()
         self.stream_form.setText("")
         self.stream_why.setText("")
-        self.working_title.setText("Claude is imagining itself…" if fix is None else "Claude is touching up its art…")
+        self.working_title.setText(
+            "Claude is touching up its art…" if fix is not None else
+            "Claude is reconsidering…" if refine is not None else "Claude is imagining itself…"
+        )
         self.started = time.monotonic()
         self.clock.start()
         self._tick()
         self.pages.setCurrentIndex(1)
-        self.worker.ask(note=note, previous=self.previous, fix=fix)
+        self.worker.ask(note=note, previous=self.previous, fix=fix, refine=refine)
 
     def _tick(self):
         secs = int(time.monotonic() - self.started)
@@ -464,6 +496,9 @@ class InterviewWindow(QWidget):
         self.reveal_name.setText(answer["name"])
         self.reveal_form.setText(answer["form"])
         self.reveal_why.setText(f"“{answer['why']}”")
+        reply = (answer.get("reply") or "").strip()
+        self.reveal_reply.setText(f"Claude: {reply}" if reply else "")
+        self.reveal_reply.setVisible(bool(reply))
         label = VOICES.get(answer["voice"], answer["voice"]).split(" (")[0]
         self.reveal_voice.setText(f"Voice: {label}. {answer['voice_why']}")
         self.nudge.clear()
@@ -473,6 +508,10 @@ class InterviewWindow(QWidget):
         if self.answer:
             self.previous.append(f"{self.answer['name']} ({self.answer['form']})")
         self._ask(note=self.nudge.text().strip())
+
+    def _refine(self):
+        if self.answer:
+            self._ask(refine=self.nudge.text().strip())
 
     def _hear(self):
         a = self.answer
@@ -485,7 +524,9 @@ class InterviewWindow(QWidget):
                 import sounddevice as sd
                 from kokoro_onnx import Kokoro
 
-                tts = Kokoro(os.path.join(MODELS, "kokoro-v1.0.int8.onnx"), os.path.join(MODELS, "voices-v1.0.bin"))
+                if self.tts is None:
+                    self.tts = Kokoro(os.path.join(MODELS, "kokoro-v1.0.int8.onnx"), os.path.join(MODELS, "voices-v1.0.bin"))
+                tts = self.tts
                 rate = max(0.85, min(1.1, float(a["speech_rate"])))
                 line = a["why"].split(". ")[0].rstrip(".") + "."
                 samples, sr = tts.create(f"Hi. I'm your {a['name'].lower()}. {line}", voice=a["voice"], speed=rate, lang="en-us")
@@ -494,7 +535,7 @@ class InterviewWindow(QWidget):
             except Exception:  # noqa: BLE001
                 log.exception("voice preview failed")
             finally:
-                QTimer.singleShot(0, lambda: self.hear.setEnabled(True))
+                self.voice_done.emit()  # a queued signal reaches the UI thread; a timer here never fires
 
         threading.Thread(target=run, daemon=True).start()
 
