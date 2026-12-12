@@ -115,11 +115,12 @@ from inside a workspace instead.
 
 | Do this | It does this |
 | --- | --- |
-| Say "Claude, …" | Listens, answers out loud |
+| Say "Hey Claude, …" | Listens, answers out loud |
 | Keep talking right after a reply | Carries on, no wake word needed (4 seconds) |
 | "Thanks", "bye", "good night" | A short reply, then it rests |
 | "Stop", "never mind" | Rests without replying |
 | Left-click the tray icon | Talk now, without the wake word |
+| Tray → Wake word | Strict, Normal or Loose. Pick Strict if it wakes up when you didn't call it |
 
 Right-click the tray icon for: **Pause listening** (closes the microphone
 completely), show/hide, **Click-through** (turn off to drag the character or

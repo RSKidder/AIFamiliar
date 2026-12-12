@@ -158,7 +158,13 @@ class Familiar(QObject):
 
             no_key = "I can't reach Claude yet. There's no Anthropic API key or sign-in on this computer. The readme in my folder explains the one step to fix it."
             try:
-                self.brain.ask(heard, on_sentence, lambda text: self.bridge.caption.emit("", text))
+                followup = getattr(self.listener, "last_source", "command") == "followup"
+                self.brain.ask(heard, on_sentence, lambda text: self.bridge.caption.emit("", text), followup=followup)
+                if self.brain.last_aside:
+                    log.info("follow-up was an aside; back to waiting for the name")
+                    self.bridge.caption.emit("", "")
+                    self.listener.back_to_wake()
+                    return
             except TypeError as e:  # the SDK's "Could not resolve authentication method"
                 if "authentication" not in str(e):
                     raise
@@ -269,6 +275,11 @@ class Familiar(QObject):
         self.settings.save()
         self.window.update()
 
+    def set_sensitivity(self, level):
+        self.settings.wake_sensitivity = level  # the listener reads it on every check
+        self.settings.save()
+        log.info("wake word sensitivity: %s", level)
+
     def set_voice(self, voice_id):
         self.settings.voice = voice_id
         self.settings.save()
@@ -292,6 +303,17 @@ class Familiar(QObject):
         captions.setCheckable(True)
         captions.setChecked(self.settings.captions)
         captions.toggled.connect(self.set_captions)
+        wake = self.menu.addMenu("Wake word")
+        wgroup = QActionGroup(wake)
+        for level, label in (
+            ("strict", "Strict: only a clear “Hey Claude”"),
+            ("normal", "Normal: “Hey Claude” or “Okay Claude”"),
+            ("loose", "Loose: wakes easily, more false alarms"),
+        ):
+            act = QAction(label, wake, checkable=True, checked=(self.settings.wake_sensitivity == level))
+            act.triggered.connect(lambda _=False, v=level: self.set_sensitivity(v))
+            wgroup.addAction(act)
+            wake.addAction(act)
         voices = self.menu.addMenu("Voice")
         group = QActionGroup(voices)
         for vid, label in VOICES.items():

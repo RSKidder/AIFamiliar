@@ -50,7 +50,7 @@ listener = Listener(settings, lambda s: print("  state ->", s), lambda lvl: None
 listener.start()
 listener._enter_wake()  # as resume() would, minus opening the real microphone
 
-speech, sr = voice.synth("Claude, what's the tallest mountain in Africa?")
+speech, sr = voice.synth("Hey Claude, what's the tallest mountain in Africa?")
 mic = np.concatenate([np.zeros(16000, np.float32), to16k(speech, sr), np.zeros(32000, np.float32)])
 mic = (mic * 0.6 * 32767).astype(np.int16)
 mic = mic + np.random.default_rng(0).normal(0, 40, len(mic)).astype(np.int16)  # room noise

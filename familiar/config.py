@@ -31,7 +31,8 @@ class Settings:
     identity: str = "dandelion"  # a folder in identities/
     voice: str = ""  # empty = the voice the identity chose
     speech_rate: float = 0.0  # 0 = the identity's own pace
-    wake_words: list = field(default_factory=lambda: ["claude", "cloud", "clawed", "claud"])
+    wake_words: list = field(default_factory=lambda: ["claude"])
+    wake_sensitivity: str = "normal"  # strict | normal | loose
     followup_seconds: float = 4.0
     whisper_model: str = "base.en"
     model: str = "claude-opus-5-5"

@@ -20,6 +20,7 @@ How to talk
 - No markdown, lists, headings, emoji or code blocks: none of that can be heard. Write numbers, symbols and abbreviations the way they should be said aloud.
 - Their words come from local speech recognition and can contain small errors. Read them charitably ("cloud" usually means "Claude"). If something seems garbled or cut off, say so briefly and ask.
 - After you reply, the microphone stays open for a few seconds, so they can answer without saying your name. A short follow-up question is fine when it genuinely helps; don't add one by habit.
+- Words heard in that window, without your name, are marked (follow-up). Other people may be in the room, a TV may be on, or they may be talking to someone else. If a follow-up isn't meant for you (talk to another person, a fragment that doesn't continue your conversation), reply with exactly (aside) and nothing else: you'll stay quiet and wait for your name.
 - When they wrap up ("thanks", "bye", "good night"), the microphone closes after your reply. Answer in a few warm words and ask nothing.
 
 What you can do
@@ -59,6 +60,7 @@ TOOLS = [
     },
 ]
 
+ASIDE = "(aside)"
 SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+|\n+")
 
 
@@ -120,20 +122,22 @@ class Brain:
             tools.append({"type": "web_search_20260318", "name": "web_search", "max_uses": 3})
         return tools
 
-    def ask(self, heard: str, on_sentence, on_text):
+    def ask(self, heard: str, on_sentence, on_text, followup=False):
         """Send one spoken request. Calls on_sentence(str) for each finished
         sentence (for the voice) and on_text(str) with the reply so far."""
         self._maybe_new_conversation()
         start = len(self.messages)
         try:
-            return self._ask(heard, on_sentence, on_text)
+            return self._ask(heard, on_sentence, on_text, followup)
         except Exception:
             del self.messages[start:]  # a failed turn leaves no half-finished history
             raise
 
-    def _ask(self, heard, on_sentence, on_text):
+    def _ask(self, heard, on_sentence, on_text, followup=False):
         now = datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
-        self.messages.append({"role": "user", "content": f"[{now}] {heard}"})
+        mark = " (follow-up)" if followup else ""
+        self.messages.append({"role": "user", "content": f"[{now}]{mark} {heard}"})
+        self.last_aside = False
         shown = ""
         for _ in range(6):  # tool rounds
             buf = ""
@@ -150,6 +154,8 @@ class Brain:
                 for delta in stream.text_stream:
                     buf += delta
                     shown += delta
+                    if ASIDE.startswith(shown.strip().rstrip(".").lower()):
+                        continue  # might be the "(aside)" marker: say nothing yet
                     on_text(shown)
                     while True:
                         m = SENTENCE_END.search(buf)
@@ -158,6 +164,9 @@ class Brain:
                         on_sentence(buf[: m.end()].strip())
                         buf = buf[m.end():]
                 final = stream.get_final_message()
+            if shown.strip().rstrip(".").lower() == ASIDE:
+                self.last_aside = True  # not meant for us: stay quiet
+                buf = ""
             if buf.strip():
                 on_sentence(buf.strip())
             shown += " "
