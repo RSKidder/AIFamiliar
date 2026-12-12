@@ -6,3 +6,7 @@ __pycache__/
 *.lnk
 assets/icon.ico
 scratch_identities/
+
+# Familiars made on this computer stay local; the dandelion ships as the example
+identities/*/
+!identities/dandelion/

@@ -3,6 +3,7 @@ import glob
 import json
 import logging
 import os
+import shutil
 from dataclasses import asdict, dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,12 +55,19 @@ def load_settings() -> Settings:
     s.fresh = not os.path.exists(SETTINGS_PATH)  # first run on this computer
     if not s.fresh:
         try:
-            with open(SETTINGS_PATH, encoding="utf-8") as f:
+            # utf-8-sig: Notepad and PowerShell may add a byte-order mark
+            with open(SETTINGS_PATH, encoding="utf-8-sig") as f:
                 for k, v in json.load(f).items():
                     if hasattr(s, k):
                         setattr(s, k, v)
         except (OSError, ValueError):
-            logging.exception("settings.json unreadable; using defaults")
+            # Never overwrite settings we couldn't read: keep a copy to fix by hand.
+            logging.exception("settings.json unreadable; using defaults for this run")
+            try:
+                shutil.copyfile(SETTINGS_PATH, SETTINGS_PATH + ".unreadable")
+            except OSError:
+                pass
+            return s
     s.save()
     return s
 
