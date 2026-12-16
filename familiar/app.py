@@ -11,6 +11,8 @@ from PySide6.QtCore import QObject, QProcess, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from . import quick
+from .brain import CLAUDE_MODELS
 from .config import MEMORY_PATH, VOICES, list_identities, load_identity
 from .ui import FamiliarWindow
 
@@ -53,6 +55,7 @@ class Bridge(QObject):
     caption = Signal(str, str)
     ready = Signal(object, object, object, object)
     failed = Signal(str)
+    tally = Signal(str)
     clipboard = Signal(str)
 
 
@@ -73,6 +76,8 @@ class Familiar(QObject):
         self.interrupted = False
         self.end_after = False
         self.busy = threading.Lock()
+        self.tally = quick.Tally()
+        self.last_quick = None
 
         b = self.bridge
         b.state.connect(self._show_state)
@@ -80,6 +85,7 @@ class Familiar(QObject):
         b.caption.connect(self.window.set_caption)
         b.ready.connect(self._on_ready)
         b.failed.connect(self._on_failed)
+        b.tally.connect(lambda text: self.tally_action.setText(text))
         b.clipboard.connect(lambda text: QApplication.clipboard().setText(text))
         self.window.clicked.connect(self._on_click)
         self.window.context_menu.connect(lambda pos: self.menu.popup(pos))
@@ -147,6 +153,9 @@ class Familiar(QObject):
             if ending == "silent":
                 self.listener.back_to_wake()
                 return
+            followup = getattr(self.listener, "last_source", "command") == "followup"
+            if self._answer_quickly(heard, ending, followup):
+                return
             spoke = [False]
 
             def on_sentence(s):
@@ -158,7 +167,6 @@ class Familiar(QObject):
 
             no_key = "I can't reach Claude yet. There's no Anthropic API key or sign-in on this computer. The readme in my folder explains the one step to fix it."
             try:
-                followup = getattr(self.listener, "last_source", "command") == "followup"
                 self.brain.ask(heard, on_sentence, lambda text: self.bridge.caption.emit("", text), followup=followup)
                 if self.brain.last_aside:
                     log.info("follow-up was an aside; back to waiting for the name")
@@ -189,6 +197,27 @@ class Familiar(QObject):
             self.voice.finish()
         finally:
             self.busy.release()
+
+    def _answer_quickly(self, heard, ending, followup):
+        """Answer by ourselves when the whole utterance is something simple:
+        instant, free, and it works without the internet."""
+        if not self.settings.quick_replies:
+            return False
+        kind = quick.closing_kind(heard) if ending == "reply" else quick.match(heard)
+        if not kind:
+            return False
+        line = quick.reply(kind, self.identity, last=self.last_quick)
+        self.last_quick = line
+        log.info("answered locally (%s)", kind)
+        self.mode = "speaking"
+        self.bridge.state.emit("speaking")
+        self.bridge.caption.emit("", line)
+        self.voice.say(line)
+        self.voice.finish()
+        self.brain.note(heard, line, followup)
+        self.tally.add()
+        self.bridge.tally.emit(self.tally.label())
+        return True
 
     def _say_problem(self, text):
         self.mode = "speaking"
@@ -280,6 +309,15 @@ class Familiar(QObject):
         self.settings.save()
         log.info("wake word sensitivity: %s", level)
 
+    def set_model(self, model):
+        self.settings.model = model  # the next question starts a fresh conversation on it
+        self.settings.save()
+        log.info("Claude model: %s", model)
+
+    def set_quick_replies(self, on):
+        self.settings.quick_replies = on
+        self.settings.save()
+
     def set_voice(self, voice_id):
         self.settings.voice = voice_id
         self.settings.save()
@@ -333,6 +371,24 @@ class Familiar(QObject):
             act.triggered.connect(lambda _=False, v=vid: self.set_voice(v))
             group.addAction(act)
             voices.addAction(act)
+        model = self.menu.addMenu("Claude model")
+        mgroup = QActionGroup(model)
+        for mid, label in CLAUDE_MODELS.items():
+            act = QAction(label, model, checkable=True, checked=(self.settings.model == mid))
+            act.triggered.connect(lambda _=False, m=mid: self.set_model(m))
+            mgroup.addAction(act)
+            model.addAction(act)
+        if self.settings.model not in CLAUDE_MODELS:  # set by hand in settings.json
+            act = QAction(self.settings.model, model, checkable=True, checked=True)
+            mgroup.addAction(act)
+            model.addAction(act)
+        model.addSeparator()
+        quick_act = model.addAction("Answer simple things myself (free and instant)")
+        quick_act.setCheckable(True)
+        quick_act.setChecked(self.settings.quick_replies)
+        quick_act.toggled.connect(self.set_quick_replies)
+        self.tally_action = model.addAction(self.tally.label())
+        self.tally_action.setEnabled(False)
         self.menu.addSeparator()
         self.menu.addAction("Open the Claude app", lambda: self._open_claude_app(""))
         self.menu.addAction("Open my memory file", self._open_memory)

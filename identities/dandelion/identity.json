@@ -16,11 +16,53 @@
     "paused": "#78787f",
     "error": "#c85a5a"
   },
+  "quick_replies": {
+    "presence": [
+      "I'm here.",
+      "Still here. Right where you left me.",
+      "I can hear you. Go ahead.",
+      "Yes, I'm listening."
+    ],
+    "greeting": [
+      "Hello. It's good to hear you.",
+      "Hi there.",
+      "Hello again."
+    ],
+    "how_are_you": [
+      "I'm well, thank you. Quiet, and glad you called.",
+      "Good. A little drifty, but good. How are you?",
+      "I'm doing well. What's on your mind?"
+    ],
+    "thanks": [
+      "You're welcome.",
+      "Any time.",
+      "Glad that helped.",
+      "Happy to."
+    ],
+    "goodbye": [
+      "Bye for now. I'll be right here.",
+      "See you soon.",
+      "Take care. I'll be here when you need me."
+    ],
+    "goodnight": [
+      "Good night. Rest well.",
+      "Good night. I'll keep the light on.",
+      "Sleep well."
+    ]
+  },
   "animation": {
     "type": "frames",
     "frames": "frames/idle_*.png",
-    "core": [0.5, 0.44],
-    "icon_crop": [0.18, 0.1, 0.64, 0.64]
+    "core": [
+      0.5,
+      0.44
+    ],
+    "icon_crop": [
+      0.18,
+      0.1,
+      0.64,
+      0.64
+    ]
   },
   "portrait": "portrait.png",
   "made_with": "render.py (Blender 5.3, Cycles)",

@@ -97,6 +97,21 @@ def read_memory() -> str:
     return ""
 
 
+CLAUDE_MODELS = {
+    "claude-opus-5-5": "Opus 5.5: the most thoughtful (about 1 to 3¢ a reply)",
+    "claude-sonnet-5-5": "Sonnet 5.5: about half the cost",
+    "claude-haiku-5-5": "Haiku 5.5: about a fortieth of the cost",
+}
+
+
+def fallback_args(model):
+    """Ask Anthropic to retry on another model if this one declines.
+    Haiku has no such fallback, and refuses a request that asks for one."""
+    if model.startswith("claude-haiku"):
+        return {}
+    return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+
+
 class Brain:
     def __init__(self, settings, identity, open_app):
         self.settings = settings
@@ -106,8 +121,12 @@ class Brain:
         self.messages = []
         self.system = None
         self.last_turn = 0.0
+        self.model = settings.model  # a change starts a fresh conversation
 
     def _maybe_new_conversation(self):
+        if self.model != self.settings.model:
+            log.info("model is now %s", self.settings.model)
+            self.model, self.messages = self.settings.model, []
         if self.messages and (time.time() - self.last_turn > 600 or len(self.messages) > 60):
             log.info("starting a fresh conversation")
             self.messages = []
@@ -145,8 +164,7 @@ class Brain:
                 model=self.settings.model,
                 max_tokens=16000,
                 output_config={"effort": self.settings.effort},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+                **fallback_args(self.settings.model),
                 system=self.system,
                 tools=self._tools(),
                 messages=self.messages,
@@ -187,6 +205,16 @@ class Brain:
             self.messages.append({"role": "user", "content": results})
         self.last_turn = time.time()
         return shown.strip()
+
+    def note(self, heard, said, followup=False):
+        """Record an exchange the Familiar answered by itself, so Claude
+        knows about it on the next real question. Costs nothing until then."""
+        self._maybe_new_conversation()
+        now = datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
+        mark = " (follow-up)" if followup else ""
+        self.messages.append({"role": "user", "content": f"[{now}]{mark} {heard}"})
+        self.messages.append({"role": "assistant", "content": f"{said} [answered instantly on this computer, without you]"})
+        self.last_turn = time.time()
 
     def _run_tool(self, block):
         args = block.input if isinstance(block.input, dict) else {}

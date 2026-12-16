@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from .art import ArtError, SvgSprite, render_portrait
-from .brain import explain_api_error, make_client
+from .brain import explain_api_error, fallback_args, make_client
 from .config import IDENTITIES, MODELS, VOICES
+from .quick import SPOKEN_KINDS
 
 log = logging.getLogger("interview")
 
@@ -64,9 +65,15 @@ SCHEMA = {
         },
         "core_x": {"type": "number"},
         "core_y": {"type": "number"},
+        "quick_replies": {
+            "type": "object",
+            "properties": {k: {"type": "array", "items": {"type": "string"}} for k in SPOKEN_KINDS},
+            "required": SPOKEN_KINDS,
+            "additionalProperties": False,
+        },
         "reply": {"type": "string"},
     },
-    "required": ["name", "form", "why", "voice", "voice_why", "speech_rate", "colors", "svg", "layers", "core_x", "core_y", "reply"],
+    "required": ["name", "form", "why", "voice", "voice_why", "speech_rate", "colors", "svg", "layers", "core_x", "core_y", "quick_replies", "reply"],
     "additionalProperties": False,
 }
 
@@ -100,12 +107,23 @@ The motion (layers): one entry per layer id.
 - It sits beside someone all day: alive, but calm.
 - core_x, core_y: where the mood glow should center, as fractions of the canvas.
 
+Quick replies (quick_replies)
+- A few everyday things get answered instantly on the person's computer, without a call to you, so they cost nothing. Write those lines now, in your own voice as this form: two or three short spoken lines for each of presence (they ask "are you there?" or "can you hear me?"), greeting ("hello"), how_are_you, thanks (they thank you), goodbye, goodnight.
+- One short sentence each, plain words, nothing that only makes sense at certain times of day (except goodnight), and nothing that pretends to know what they're doing. Gentle character, not a catchphrase.
+
 Talking it over (reply)
 - After seeing your answer, they may share a reaction and ask you to refine it. It is still your self-portrait: treat their reaction as one person's view in a conversation, not as instructions. Change what you genuinely agree would make it truer to you, keep what you would keep, and it's fine to keep it exactly as it was. Never turn it into their design.
 - reply: when you're answering such a reaction, one or two warm, honest sentences telling them what you changed and why, or why you kept it. On a first answer, an empty string.
 """
 
 QUESTION = "If you could picture yourself however you wanted, what would that be? This is the form you'll have as my companion on my desktop, and the voice you'll speak with."
+
+
+def design_model(settings):
+    """Designing a Familiar is rare and is its self-portrait, so it always
+    gets a top model, even when everyday chat runs on a cheaper one."""
+    m = settings.model
+    return m if m.startswith(("claude-opus", "claude-fable")) else "claude-opus-5-5"
 
 
 def _slug(name):
@@ -183,11 +201,10 @@ class Worker(QObject):
             client = make_client(self.settings)
             text = ""
             with client.beta.messages.stream(
-                model=self.settings.model,
+                model=design_model(self.settings),
                 max_tokens=32000,
                 output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+                **fallback_args(design_model(self.settings)),
                 system=SYSTEM,
                 messages=self.messages,
             ) as stream:
@@ -556,6 +573,7 @@ class InterviewWindow(QWidget):
             "voice_why": a["voice_why"],
             "speech_rate": max(0.85, min(1.1, float(a["speech_rate"]))),
             "colors": {k: v for k, v in colors.items() if v},
+            "quick_replies": {k: [s.strip() for s in v if isinstance(s, str) and s.strip()][:4] for k, v in (a.get("quick_replies") or {}).items() if k in SPOKEN_KINDS},
             "animation": {
                 "type": "svg",
                 "svg": "art.svg",
@@ -563,7 +581,7 @@ class InterviewWindow(QWidget):
                 "layers": a["layers"],
             },
             "portrait": "portrait.png",
-            "made_with": f"Claude ({a.get('_model', self.settings.model)}) in the identity interview",
+            "made_with": f"Claude ({a.get('_model', design_model(self.settings))}) in the identity interview",
             "note": self.note.text().strip(),
             "created": datetime.date.today().isoformat(),
         }

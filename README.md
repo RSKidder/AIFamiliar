@@ -44,6 +44,7 @@ Early, Windows-only, working.
 - ✅ Identities as swappable packages (`identities/<name>/`)
 - ✅ The identity interview: on first run (or from the tray) Claude designs a new Familiar
 - ✅ Switch between your Familiars from the tray
+- ✅ Free, instant answers to simple things; choose the Claude model from the tray
 - 🚧 One-click installer (today it needs Python)
 - 🔜 macOS and Linux
 
@@ -106,9 +107,18 @@ claude.ai account, so an API key is the supported route. If your plan includes
 monthly API credits (Max, Ultra and Team do at the time of writing), claim them
 for the Console organization your key belongs to and Familiar runs on those.
 Rough costs with the default model (Claude Opus 5.5): 1 to 3 cents per spoken
-exchange, and 30 cents to $1 per identity interview. Set `"model"` in
-`data/settings.json` to `claude-sonnet-5-5` (about half the price) or
-`claude-haiku-5-5` (far cheaper, fine for casual chat) to spend less.
+exchange, and 30 cents to $1 per identity interview. To spend less, pick a
+cheaper model from the tray under **Claude model**: Sonnet 5.5 costs about half
+as much, and Haiku 5.5 about a fortieth, which is plenty for casual chat. The
+identity interview always uses Opus, since a Familiar is designed only once.
+
+Simple things are answered on your computer for free, instantly and even
+offline: "are you there?", "can you hear me?", hello, "how are you?", the time
+and date, thanks and goodbyes. Only a whole sentence counts, so "are you there,
+I need help with my email" still goes to Claude. Claude is told about these
+exchanges with your next real question. Each Familiar says them in its own
+words, and the **Claude model** menu shows how many were answered this way. It
+can be turned off there too.
 
 1. Create a key at https://platform.claude.com/keys/api-keys
 2. In your own PowerShell window, run (the last word is literally `User`):

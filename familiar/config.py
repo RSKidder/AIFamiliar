@@ -38,6 +38,7 @@ class Settings:
     whisper_model: str = "base.en"
     model: str = "claude-opus-5-5"
     effort: str = "low"
+    quick_replies: bool = True  # answer "are you there?", "thanks" and the like without calling Claude
     web_search: bool = True
     workspace_id: str = ""  # wrkspc_... ; only needed for API keys not scoped to one workspace
     position: list = field(default_factory=list)  # [x, y] of the window
