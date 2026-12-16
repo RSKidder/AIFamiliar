@@ -3,6 +3,7 @@ import datetime
 import logging
 import os
 import re
+import sys
 import time
 
 import anthropic
@@ -64,9 +65,30 @@ ASIDE = "(aside)"
 SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+|\n+")
 
 
+def _user_env(name):
+    """A Windows user environment variable as saved now. A program started
+    from a window opened before the key was set doesn't see it otherwise."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            value, _ = winreg.QueryValueEx(k, name)
+        return value if isinstance(value, str) else ""
+    except OSError:
+        return ""
+
+
 def make_client(settings) -> anthropic.Anthropic:
     """Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth
     login` profile). Keys not scoped to one workspace also need its ID."""
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID"):
+        if not os.environ.get(name):
+            value = _user_env(name)
+            if value:
+                os.environ[name] = value
+                log.info("%s read from the Windows user settings", name)
     workspace = settings.workspace_id or os.environ.get("ANTHROPIC_WORKSPACE_ID", "")
     headers = {"anthropic-workspace-id": workspace} if workspace else None
     return anthropic.Anthropic(default_headers=headers)
