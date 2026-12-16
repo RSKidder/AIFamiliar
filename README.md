@@ -4,10 +4,17 @@
 
 > Independent open-source project. Not affiliated with, or endorsed by, Anthropic.
 
+> [!IMPORTANT]
+> **Familiar needs an Anthropic API key with credits.** It talks to Claude
+> through the Anthropic API, which is billed pay-as-you-go: roughly 1 to 3 cents
+> per spoken exchange on the default model, and less on cheaper ones. A claude.ai
+> subscription (Free, Pro or Max) doesn't cover it on its own. See
+> [What it costs](#connect-it-to-claude). Windows 10 and 11 only, for now.
+
 ![The dandelion, the first Familiar](identities/dandelion/portrait.png)
 
 Familiar puts a small animated character in the corner of your screen that you
-can talk to. Say **"Claude"**, ask anything, and it answers out loud. After a
+can talk to. Say **"Hey Claude"**, ask anything, and it answers out loud. After a
 reply it keeps listening for a few seconds, so you can carry on without
 repeating its name. Say "thanks" or "bye" and it settles back down.
 
@@ -36,6 +43,7 @@ Early, Windows-only, working.
 - ✅ Transparent, click-through, always-on-top character window
 - ✅ Identities as swappable packages (`identities/<name>/`)
 - ✅ The identity interview: on first run (or from the tray) Claude designs a new Familiar
+- ✅ Switch between your Familiars from the tray
 - 🚧 One-click installer (today it needs Python)
 - 🔜 macOS and Linux
 
@@ -74,19 +82,20 @@ A claude.ai subscription on its own isn't enough. Familiar runs on API credits
 ## Install
 
 ```powershell
-git clone <this repo> Familiar
+git clone https://github.com/RSKidder/AIFamiliar.git Familiar
 cd Familiar
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python setup_models.py
-.\make_shortcut.ps1
+powershell -ExecutionPolicy Bypass -File .\make_shortcut.ps1
 ```
 
 Then start **Familiar** from the shortcut on your Desktop. The first time, it
 opens **Meet your Familiar**, where Claude designs itself (you can skip it and
 keep the dandelion). If you'd like, tell it what you think and choose **Refine
 this one**: it's still Claude's self-portrait, so it decides what to change, and
-says why. **Start over** asks for a different form altogether. Meet another any time from the tray menu; new Familiars are
+says why. **Start over** asks for a different form altogether. Meet another any
+time from the tray (**Familiar → Meet a new Familiar…**); new Familiars are
 saved next to the old ones, never over them.
 
 ### Connect it to Claude
@@ -125,7 +134,7 @@ from inside a workspace instead.
 | Tray → Wake word | Strict, Normal or Loose. Pick Strict if it wakes up when you didn't call it |
 
 Right-click the tray icon for: **Pause listening** (closes the microphone
-completely), show/hide, **Click-through** (turn off to drag the character or
+completely), show/hide, **Familiar** (switch, or meet a new one), **Click-through** (turn off to drag the character or
 click it; click = talk, click while it speaks = interrupt), captions, voice,
 open the Claude app, open its memory file, exit.
 
@@ -136,7 +145,9 @@ Claude app and puts a summary of the task on your clipboard to paste in.
 
 - The wake word and speech recognition run **entirely on your computer**
   (Vosk and Whisper). Audio is never uploaded.
-- Only the **text** of what you say after the wake word is sent to Claude.
+- Only the **text** of what you say to it is sent to Claude: after the wake
+  word, or in the few seconds after a reply. When it needs current
+  information, Claude searches the web.
 - The voice (Kokoro) runs locally.
 - What it remembers about you is a plain text file you can read and edit:
   `data/memory.md`.
@@ -159,7 +170,8 @@ is treated as untrusted: Familiar reduces it to plain shapes and gradients and
 strips scripts, event handlers and anything that points outside the file
 before drawing it.
 
-Switch identities with `"identity"` in `data/settings.json`. The dandelion was
+Switch between them from the tray: **Familiar** lists every one you have. Familiars
+you make stay on your computer (they're ignored by git). The dandelion was
 modelled and rendered in Blender 5.3; to re-render it:
 
 ```powershell
